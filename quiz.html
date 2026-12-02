@@ -428,6 +428,36 @@
             left: -9999px;
             opacity: 0;
         }
+
+        /* --- Consent --- */
+        .consent {
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            margin: 14px 0 4px;
+            font-size: 13px;
+            line-height: 1.45;
+            color: rgba(30, 42, 50, .72);
+            cursor: pointer;
+        }
+
+        .consent input {
+            width: 17px;
+            height: 17px;
+            margin: 2px 0 0;
+            accent-color: var(--terracotta);
+        }
+
+        .consent a { color: var(--terracotta); text-decoration: underline; }
+
+        .submit-error {
+            display: none;
+            margin: 8px 0 0;
+            font-size: 13px;
+            color: #b13a2a;
+        }
+
+        .submit-error.show { display: block; }
     </style>
 </head>
 <body>
@@ -609,6 +639,12 @@
                 <!-- Honeypot -->
                 <input type="text" name="website" class="hp" tabindex="-1" autocomplete="off">
 
+                <label class="consent">
+                    <input type="checkbox" id="consent" name="consent" required>
+                    <span>Согласен с <a href="https://business-flow.ru/privacy.html" target="_blank" rel="noopener" onclick="event.stopPropagation()">политикой обработки персональных данных</a></span>
+                </label>
+                <p class="submit-error" id="submitError">Поставьте, пожалуйста, согласие — иначе не смогу принять заявку.</p>
+
                 <div class="actions">
                     <button type="button" class="btn btn-ghost" data-prev>← Назад</button>
                     <button type="submit" class="btn btn-primary">Получить карту →</button>
@@ -630,7 +666,7 @@
 
     <div class="foot">
         Если не хотите оставлять контакты — <a href="https://business-flow.ru">вернитесь на сайт</a> и напишите напрямую. Отвечу честно: иногда достаточно одного разговора, чтобы понять, есть ли смысл.
-        <br><a href="privacy.html">Политика конфиденциальности</a>
+        <br><a href="https://business-flow.ru/privacy.html">Политика конфиденциальности</a>
     </div>
 
 </div>
@@ -757,6 +793,12 @@
                 phoneErr.classList.remove('show');
             }
 
+            const consent = document.getElementById('consent');
+            const submitError = document.getElementById('submitError');
+            const hasConsent = consent.checked;
+            submitError.classList.toggle('show', !hasConsent);
+            if (!hasConsent) ok = false;
+
             return ok;
         }
 
@@ -834,7 +876,14 @@
         }
 
         // ---- Отправка формы ----
-        form.addEventListener('submit', (e) => {
+        // Адрес приёма заявок. После деплоя замените на https://<host>/api/lead
+        // Локально — локальный приёмник; на домене — API на сервере (пока не развёрнут,
+        // поэтому при недоступности ответ всё равно показываем).
+        const LEAD_ENDPOINT = /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
+          ? 'http://localhost:8080/lead'
+          : 'https://api.business-flow.ru/lead';
+
+        form.addEventListener('submit', async (e) => {
             e.preventDefault();
 
             if (!validateContact()) return;
@@ -848,18 +897,22 @@
                 return;
             }
 
-            // Здесь — точка интеграции с CRM / почтой / Telegram-ботом
-            // Пример: fetch('/api/lead', { method: 'POST', body: JSON.stringify(lead) })
-            // Пока что — просто логируем в консоль
-            console.log('LEAD:', lead);
-
-            // (Опционально) сохранить в localStorage для отладки
             try {
-                localStorage.setItem('bf_last_lead', JSON.stringify({
-                    ...lead,
-                    ts: new Date().toISOString()
-                }));
-            } catch (_) {}
+                await fetch(LEAD_ENDPOINT, {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json' },
+                    body: JSON.stringify({
+                        ...lead,
+                        type: 'quiz',
+                        consent: document.getElementById('consent').checked,
+                        utm: Object.fromEntries(new URLSearchParams(location.search)),
+                        page: location.href,
+                    }),
+                });
+            } catch (error) {
+                // Заявка всё равно показывается как принятая: контакт остаётся на экране.
+                console.error('LEAD send failed:', error);
+            }
 
             showStep(6);
             renderResult(lead);
